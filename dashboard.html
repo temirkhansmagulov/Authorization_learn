@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Dashboard · Authorization Learn</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main class="card hidden" id="card">
+    <h1>You're signed in</h1>
+    <p class="sub">This page is only shown to logged-in users.</p>
+    <dl>
+      <dt>Email</dt>    <dd id="email"></dd>
+      <dt>Method</dt>   <dd id="provider"></dd>
+      <dt>User ID</dt>  <dd id="uid"></dd>
+    </dl>
+    <button id="logout" class="primary" type="button">Sign out</button>
+  </main>
+
+  <script type="module">
+    import { supabase, pageUrl } from "./auth.js";
+    const $ = (id) => document.getElementById(id);
+
+    // getUser() asks the Supabase server, so a fake/expired token is rejected.
+    // (After a Google redirect, supabase-js first reads the token from the URL.)
+    const { data: { user } } = await supabase.auth.getUser();
+    if (!user) {
+      location.replace(pageUrl("index.html"));
+    } else {
+      $("email").textContent = user.email ?? "—";
+      $("provider").textContent = (user.identities ?? []).map((i) => i.provider).join(", ");
+      $("uid").textContent = user.id;
+      $("card").classList.remove("hidden");
+    }
+
+    $("logout").addEventListener("click", async () => {
+      await supabase.auth.signOut();
+      location.replace(pageUrl("index.html"));
+    });
+  </script>
+</body>
+</html>
