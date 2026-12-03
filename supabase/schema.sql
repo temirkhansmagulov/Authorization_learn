@@ -34,3 +34,13 @@ create policy "notes: read own"   on public.notes for select using (auth.uid() =
 create policy "notes: insert own" on public.notes for insert with check (auth.uid() = user_id);
 create policy "notes: update own" on public.notes for update using (auth.uid() = user_id) with check (auth.uid() = user_id);
 create policy "notes: delete own" on public.notes for delete using (auth.uid() = user_id);
+
+-- 3. Table privileges ----------------------------------------------------
+-- Postgres has TWO layers: GRANT decides whether the "authenticated" role may
+-- touch the table at all; RLS (above) then decides WHICH ROWS it may touch.
+-- Newer Supabase projects don't grant this automatically, so do it explicitly.
+-- (Nothing is granted to "anon", so logged-out visitors get nothing.)
+grant usage on schema public to authenticated;
+grant select, insert, update on public.profiles to authenticated;
+grant select, insert, update, delete on public.notes to authenticated;
+grant usage, select on all sequences in schema public to authenticated;
