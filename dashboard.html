@@ -3,38 +3,247 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Dashboard · Authorization Learn</title>
+  <title>My account · Authorization Learn</title>
   <link rel="stylesheet" href="style.css">
 </head>
-<body>
-  <main class="card hidden" id="card">
-    <h1>You're signed in</h1>
-    <p class="sub">This page is only shown to logged-in users.</p>
-    <dl>
-      <dt>Email</dt>    <dd id="email"></dd>
-      <dt>Method</dt>   <dd id="provider"></dd>
-      <dt>User ID</dt>  <dd id="uid"></dd>
-    </dl>
-    <a class="btn-link" href="settings.html">Account settings</a>
-    <button id="logout" class="secondary" type="button">Sign out</button>
+<body class="top">
+  <main class="card wide hidden" id="card">
+
+    <!-- Profile header -->
+    <section class="profile">
+      <div class="avatar" id="avatar" aria-hidden="true"></div>
+      <div class="profile-text">
+        <h1 id="name"></h1>
+        <p class="row-sub" id="emailLine"></p>
+        <p class="bio" id="bio"></p>
+      </div>
+    </section>
+    <div class="actions">
+      <button id="editBtn" class="small" type="button">Edit profile</button>
+      <a class="small-link" href="settings.html">Account settings</a>
+      <button id="logout" class="small ghost" type="button">Sign out</button>
+    </div>
+
+    <!-- Edit profile form -->
+    <form id="profileForm" class="panel hidden">
+      <h2>Edit profile</h2>
+      <label for="pName">Display name</label>
+      <input id="pName" maxlength="50" placeholder="Temir">
+      <label for="pBio">Bio</label>
+      <textarea id="pBio" maxlength="300" rows="3" placeholder="A few words about you"></textarea>
+      <label>Accent colour</label>
+      <div class="swatches" id="swatches"></div>
+      <button class="primary" type="submit">Save profile</button>
+      <button id="cancelEdit" class="secondary" type="button">Cancel</button>
+    </form>
+
+    <!-- Notes -->
+    <h2>My notes</h2>
+    <form id="noteForm">
+      <textarea id="noteText" maxlength="2000" rows="3" placeholder="Write a note… (only you can see it)" required></textarea>
+      <button class="primary" type="submit">Add note</button>
+    </form>
+    <p id="msg" class="msg" role="status"></p>
+    <ul id="notes" class="notes"></ul>
+    <p id="empty" class="row-sub hidden">No notes yet. Your first one is a click away.</p>
+
+    <details class="debug">
+      <summary>Technical details</summary>
+      <dl>
+        <dt>User ID</dt> <dd id="uid"></dd>
+        <dt>Methods</dt> <dd id="provider"></dd>
+      </dl>
+    </details>
   </main>
 
   <script type="module">
     import { supabase, pageUrl } from "./auth.js";
     const $ = (id) => document.getElementById(id);
+    const msg = (text, isError = false) => {
+      $("msg").textContent = text;
+      $("msg").classList.toggle("error", isError);
+    };
+    const COLOURS = ["#2f5bea", "#0f9d74", "#d9480f", "#c2255c", "#7048e8", "#e6a700", "#1098ad", "#495057"];
+    const SETUP_HINT = "Database not set up yet: run supabase/schema.sql in the Supabase SQL Editor.";
+    const isMissingTable = (e) => e && (e.code === "42P01" || e.code === "PGRST205" || /does not exist|schema cache/i.test(e.message));
 
-    // getUser() asks the Supabase server, so a fake/expired token is rejected.
-    // (After a Google redirect, supabase-js first reads the token from the URL.)
-    const { data: { user } } = await supabase.auth.getUser();
-    if (!user) {
+    let user, profile = { display_name: "", bio: "", accent: COLOURS[0] };
+    let chosenColour = COLOURS[0];
+
+    // ---------- Guard: only signed-in users ----------
+    const { data: { user: u } } = await supabase.auth.getUser();
+    if (!u) {
       location.replace(pageUrl("index.html"));
     } else {
-      $("email").textContent = user.email ?? "—";
-      $("provider").textContent = (user.identities ?? []).map((i) => i.provider).join(", ");
+      user = u;
       $("uid").textContent = user.id;
+      $("provider").textContent = (user.identities ?? []).map((i) => i.provider).join(", ");
+      $("emailLine").textContent = user.email ?? "";
       $("card").classList.remove("hidden");
+      await loadProfile();
+      await loadNotes();
     }
 
+    // ---------- Profile ----------
+    async function loadProfile() {
+      const { data, error } = await supabase
+        .from("profiles").select("display_name, bio, accent").eq("id", user.id).maybeSingle();
+      if (error) msg(isMissingTable(error) ? SETUP_HINT : error.message, true);
+      if (data) profile = data;
+      renderProfile();
+    }
+
+    function renderProfile() {
+      const fallback = (user.email ?? "User").split("@")[0];
+      const name = profile.display_name?.trim() || fallback;
+      $("name").textContent = name;
+      $("bio").textContent = profile.bio ?? "";
+      $("avatar").textContent = name.slice(0, 2).toUpperCase();
+      document.documentElement.style.setProperty("--accent", profile.accent || COLOURS[0]);
+    }
+
+    function renderSwatches() {
+      $("swatches").innerHTML = "";
+      for (const c of COLOURS) {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "swatch" + (c === chosenColour ? " on" : "");
+        b.style.background = c;
+        b.setAttribute("aria-label", "Colour " + c);
+        b.onclick = () => {
+          chosenColour = c;
+          document.documentElement.style.setProperty("--accent", c); // live preview
+          renderSwatches();
+        };
+        $("swatches").append(b);
+      }
+    }
+
+    $("editBtn").addEventListener("click", () => {
+      $("pName").value = profile.display_name ?? "";
+      $("pBio").value = profile.bio ?? "";
+      chosenColour = profile.accent || COLOURS[0];
+      renderSwatches();
+      $("profileForm").classList.remove("hidden");
+      $("pName").focus();
+    });
+
+    $("cancelEdit").addEventListener("click", () => {
+      $("profileForm").classList.add("hidden");
+      renderProfile(); // undo colour preview
+    });
+
+    $("profileForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const btn = e.submitter; btn.disabled = true;
+      const row = {
+        id: user.id,
+        display_name: $("pName").value.trim(),
+        bio: $("pBio").value.trim(),
+        accent: chosenColour,
+        updated_at: new Date().toISOString(),
+      };
+      const { error } = await supabase.from("profiles").upsert(row);
+      btn.disabled = false;
+      if (error) return msg(isMissingTable(error) ? SETUP_HINT : error.message, true);
+      profile = row;
+      renderProfile();
+      $("profileForm").classList.add("hidden");
+      msg("Profile saved.");
+    });
+
+    // ---------- Notes ----------
+    let notes = [];
+
+    async function loadNotes() {
+      const { data, error } = await supabase
+        .from("notes").select("id, body, created_at, updated_at").order("created_at", { ascending: false });
+      if (error) return msg(isMissingTable(error) ? SETUP_HINT : error.message, true);
+      notes = data;
+      renderNotes();
+    }
+
+    const fmt = (iso) => new Date(iso).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
+
+    function renderNotes() {
+      $("notes").innerHTML = "";
+      $("empty").classList.toggle("hidden", notes.length > 0);
+      for (const n of notes) {
+        const li = document.createElement("li");
+        li.className = "note";
+
+        const body = document.createElement("p");
+        body.className = "note-body";
+        body.textContent = n.body; // textContent = safe, no HTML injection
+
+        const meta = document.createElement("div");
+        meta.className = "note-meta";
+        const when = document.createElement("span");
+        when.textContent = fmt(n.created_at) + (n.updated_at !== n.created_at ? " · edited" : "");
+        const edit = document.createElement("button");
+        edit.type = "button"; edit.className = "link"; edit.textContent = "Edit";
+        edit.onclick = () => startEdit(li, n);
+        const del = document.createElement("button");
+        del.type = "button"; del.className = "link danger"; del.textContent = "Delete";
+        del.onclick = () => removeNote(n);
+        meta.append(when, edit, del);
+
+        li.append(body, meta);
+        $("notes").append(li);
+      }
+    }
+
+    $("noteForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const text = $("noteText").value.trim();
+      if (!text) return;
+      const btn = e.submitter; btn.disabled = true;
+      const { data, error } = await supabase.from("notes").insert({ body: text }).select().single();
+      btn.disabled = false;
+      if (error) return msg(isMissingTable(error) ? SETUP_HINT : error.message, true);
+      notes.unshift(data);
+      $("noteText").value = "";
+      msg("");
+      renderNotes();
+    });
+
+    function startEdit(li, n) {
+      li.innerHTML = "";
+      const ta = document.createElement("textarea");
+      ta.maxLength = 2000; ta.rows = 3; ta.value = n.body;
+      const save = document.createElement("button");
+      save.type = "button"; save.className = "small"; save.textContent = "Save";
+      const cancel = document.createElement("button");
+      cancel.type = "button"; cancel.className = "small ghost"; cancel.textContent = "Cancel";
+      const row = document.createElement("div");
+      row.className = "actions";
+      row.append(save, cancel);
+      li.append(ta, row);
+      ta.focus();
+
+      cancel.onclick = renderNotes;
+      save.onclick = async () => {
+        const text = ta.value.trim();
+        if (!text) return msg("A note can't be empty.", true);
+        save.disabled = true;
+        const updated_at = new Date().toISOString();
+        const { error } = await supabase.from("notes").update({ body: text, updated_at }).eq("id", n.id);
+        if (error) { save.disabled = false; return msg(error.message, true); }
+        n.body = text; n.updated_at = updated_at;
+        msg("");
+        renderNotes();
+      };
+    }
+
+    async function removeNote(n) {
+      if (!confirm("Delete this note?")) return;
+      const { error } = await supabase.from("notes").delete().eq("id", n.id);
+      if (error) return msg(error.message, true);
+      notes = notes.filter((x) => x.id !== n.id);
+      renderNotes();
+    }
+
+    // ---------- Sign out ----------
     $("logout").addEventListener("click", async () => {
       await supabase.auth.signOut();
       location.replace(pageUrl("index.html"));

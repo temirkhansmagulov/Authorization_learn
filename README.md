@@ -9,11 +9,12 @@ Auth is handled by [Supabase](https://supabase.com). No passwords are stored by 
 
 ```
 index.html      login page (Google + email code)
-dashboard.html  protected page, only for signed-in users
+dashboard.html  account page: editable profile + private notes
 settings.html   account settings: verified status, connect/disconnect Google
 auth.js         creates the Supabase client
 config.js       your Supabase URL + public key  <- edit this
 style.css       styles
+supabase/schema.sql  database tables + Row Level Security rules
 ```
 
 Live URL after deploy: `https://temirkhansmagulov.github.io/authorization_learn/`
@@ -108,20 +109,22 @@ Safety rules built in:
 
 Note: the code check runs in the browser, so it protects against someone using an unattended logged-in laptop, but it is not enforced by the server. For server-enforced checks you'd verify in a backend/Edge Function.
 
-## Important: this is authentication, not authorization yet
-Hiding a page in JavaScript is only a UX convenience; anyone can read static files.
-Real protection of **data** happens in the database with **Row Level Security (RLS)**, e.g.:
+## Account page: profile + private notes (authorization)
+
+`dashboard.html` lets each user set a **display name, bio and accent colour**, and write **private notes**.
+
+**Setup (once):** Supabase → **SQL Editor → New query** → paste [`supabase/schema.sql`](supabase/schema.sql) → **Run**.
+Until then the page shows "Database not set up yet".
+
+This is where **authorization** happens. The page is public JavaScript; anyone could call the API directly.
+What protects the data is **Row Level Security** in the database:
 
 ```sql
-create table notes (
-  id bigint generated always as identity primary key,
-  user_id uuid not null default auth.uid() references auth.users(id),
-  text text not null
-);
-alter table notes enable row level security;
-
-create policy "own notes only" on notes
-  for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
+create policy "notes: read own" on public.notes
+  for select using (auth.uid() = user_id);
 ```
 
-A good next exercise: add a notes list to `dashboard.html` that reads/writes this table.
+`auth.uid()` is read from the user's signed token **on the server**, so a user can't fake it.
+Even a request for `select * from notes` returns only that user's rows.
+
+**Try it:** sign in with two different accounts. Each sees only their own notes.
