@@ -70,20 +70,6 @@
     let user, profile = { display_name: "", bio: "", accent: COLOURS[0] };
     let chosenColour = COLOURS[0];
 
-    // ---------- Guard: only signed-in users ----------
-    const { data: { user: u } } = await supabase.auth.getUser();
-    if (!u) {
-      location.replace(pageUrl("index.html"));
-    } else {
-      user = u;
-      $("uid").textContent = user.id;
-      $("provider").textContent = (user.identities ?? []).map((i) => i.provider).join(", ");
-      $("emailLine").textContent = user.email ?? "";
-      $("card").classList.remove("hidden");
-      await loadProfile();
-      await loadNotes();
-    }
-
     // ---------- Profile ----------
     async function loadProfile() {
       const { data, error } = await supabase
@@ -248,6 +234,19 @@
       await supabase.auth.signOut();
       location.replace(pageUrl("index.html"));
     });
+    // ---------- Start (runs last, after everything above is defined) ----------
+    const { data: { user: u } } = await supabase.auth.getUser();
+    if (!u) {
+      location.replace(pageUrl("index.html"));
+    } else {
+      user = u;
+      $("uid").textContent = user.id;
+      $("provider").textContent = (user.identities ?? []).map((i) => i.provider).join(", ");
+      $("emailLine").textContent = user.email ?? "";
+      $("card").classList.remove("hidden");
+      await loadProfile();
+      await loadNotes();
+    }
   </script>
 </body>
 </html>
