@@ -40,13 +40,14 @@ Supabase → **Authentication → URL Configuration**:
 
 ### 3. Email code login
 Supabase → **Authentication → Emails → Templates → Magic Link**.
-Make sure the template contains `{{ .Token }}` so the email includes the 6-digit code, e.g.:
+Editing templates requires **custom SMTP** first (e.g. Gmail: `smtp.gmail.com`, port 587, your Gmail + an App Password from myaccount.google.com/apppasswords).
 
-```html
-<h2>Your sign-in code</h2>
-<p>Enter this code: <strong>{{ .Token }}</strong></p>
-<p>Or click: <a href="{{ .ConfirmationURL }}">Sign in</a></p>
-```
+Then paste [`email-templates/sign-in-code.html`](email-templates/sign-in-code.html) into **both** templates:
+- **Confirm signup** (first sign-in of a new email)
+- **Magic Link** (every later sign-in)
+
+It contains the 6-digit code (`{{ .Token }}`) and a backup **Sign in** button (`{{ .ConfirmationURL }}`).
+Suggested subject: `Your sign-in code: {{ .Token }}`
 
 Note: Supabase's built-in email sender is rate-limited (a few emails per hour). Fine for learning; for real users connect a custom SMTP (e.g. Resend) under **Authentication → Emails → SMTP Settings**.
 
