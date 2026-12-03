@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Account settings · Authorization Learn</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main class="card hidden" id="card">
+    <a class="back" href="dashboard.html">← Back</a>
+    <h1>Account settings</h1>
+    <p class="sub">Manage how you sign in.</p>
+
+    <h2>Account</h2>
+    <div class="row">
+      <div>
+        <div class="row-title" id="email"></div>
+        <div class="row-sub">Primary email</div>
+      </div>
+      <span id="verifiedBadge" class="badge"></span>
+    </div>
+
+    <h2>Sign-in methods</h2>
+    <div id="methods"></div>
+
+    <!-- Verification step, shown before connecting / disconnecting -->
+    <section id="verifyBox" class="verify hidden" aria-live="polite">
+      <h2 id="verifyTitle">Verify it's you</h2>
+      <p class="row-sub">We sent a code to <strong id="verifyEmail"></strong>.
+        Enter it to continue.</p>
+      <form id="verifyForm">
+        <label for="code">Verification code</label>
+        <input id="code" inputmode="numeric" autocomplete="one-time-code"
+               pattern="[0-9]{6,10}" maxlength="10" placeholder="123456" required>
+        <button class="primary" type="submit">Verify and continue</button>
+        <button id="resend" class="secondary" type="button">Resend code</button>
+        <button id="cancel" class="secondary" type="button">Cancel</button>
+      </form>
+    </section>
+
+    <p id="msg" class="msg" role="status"></p>
+  </main>
+
+  <script type="module">
+    import { supabase, pageUrl } from "./auth.js";
+    const $ = (id) => document.getElementById(id);
+    const msg = (text, isError = false) => {
+      $("msg").textContent = text;
+      $("msg").classList.toggle("error", isError);
+    };
+
+    let user = null;
+    let identities = [];
+    let pendingAction = null; // what to do after the user is verified
+
+    // --- Errors coming back from Google (e.g. account already used by another user)
+    const params = new URLSearchParams(location.search + "&" + location.hash.slice(1));
+    const backError = params.get("error_description");
+    if (backError) history.replaceState(null, "", location.pathname);
+
+    async function load() {
+      const { data: { user: u } } = await supabase.auth.getUser();
+      if (!u) return location.replace(pageUrl("index.html"));
+      user = u;
+      const { data, error } = await supabase.auth.getUserIdentities();
+      identities = error ? (u.identities ?? []) : data.identities;
+      render();
+      $("card").classList.remove("hidden");
+    }
+
+    function render() {
+      $("email").textContent = user.email ?? "No email";
+      const verified = Boolean(user.email_confirmed_at);
+      $("verifiedBadge").textContent = verified ? "Verified" : "Not verified";
+      $("verifiedBadge").className = "badge " + (verified ? "ok" : "warn");
+
+      const methods = [
+        { provider: "email",  name: "Email code" },
+        { provider: "google", name: "Google" },
+      ];
+      $("methods").innerHTML = "";
+      for (const m of methods) {
+        const identity = identities.find((i) => i.provider === m.provider);
+        const row = document.createElement("div");
+        row.className = "row";
+
+        const info = document.createElement("div");
+        const title = document.createElement("div");
+        title.className = "row-title";
+        title.textContent = m.name;
+        const sub = document.createElement("div");
+        sub.className = "row-sub";
+        sub.textContent = identity
+          ? "Connected" + (identity.identity_data?.email ? " · " + identity.identity_data.email : "")
+          : "Not connected";
+        info.append(title, sub);
+
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "small";
+        if (!identity && m.provider === "google") {
+          btn.textContent = "Connect";
+          btn.onclick = () => startVerification("Connect Google", connectGoogle);
+        } else if (identity && identities.length > 1) {
+          btn.textContent = "Disconnect";
+          btn.classList.add("danger");
+          btn.onclick = () => startVerification("Disconnect " + m.name, () => disconnect(identity, m.name));
+        } else {
+          btn.textContent = identity ? "Only method" : "—";
+          btn.disabled = true;
+          btn.title = identity ? "You can't remove your last sign-in method." : "";
+        }
+        row.append(info, btn);
+        $("methods").append(row);
+      }
+    }
+
+    // --- Verification: send a one-time code to the account's email
+    async function sendCode() {
+      const { error } = await supabase.auth.signInWithOtp({
+        email: user.email,
+        options: { shouldCreateUser: false },
+      });
+      if (error) { msg(error.message, true); return false; }
+      msg("Code sent. Check your inbox (and spam).");
+      return true;
+    }
+
+    async function startVerification(title, action) {
+      if (!user.email) return msg("This account has no email to verify with.", true);
+      pendingAction = action;
+      $("verifyTitle").textContent = "Verify it's you — " + title;
+      $("verifyEmail").textContent = user.email;
+      $("verifyBox").classList.remove("hidden");
+      $("code").value = "";
+      $("code").focus();
+      await sendCode();
+    }
+
+    $("verifyForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const btn = e.submitter;
+      btn.disabled = true;
+      const { error } = await supabase.auth.verifyOtp({
+        email: user.email,
+        token: $("code").value.trim(),
+        type: "email",
+      });
+      btn.disabled = false;
+      if (error) return msg("Wrong or expired code: " + error.message, true);
+      $("verifyBox").classList.add("hidden");
+      msg("Verified.");
+      const action = pendingAction;
+      pendingAction = null;
+      if (action) await action();
+    });
+
+    $("resend").addEventListener("click", sendCode);
+    $("cancel").addEventListener("click", () => {
+      pendingAction = null;
+      $("verifyBox").classList.add("hidden");
+      msg("");
+    });
+
+    // --- Actions that run only after verification
+    async function connectGoogle() {
+      msg("Redirecting to Google…");
+      const { error } = await supabase.auth.linkIdentity({
+        provider: "google",
+        options: { redirectTo: pageUrl("settings.html?linked=google") },
+      });
+      if (error) msg(error.message, true);
+    }
+
+    async function disconnect(identity, name) {
+      const { error } = await supabase.auth.unlinkIdentity(identity);
+      if (error) return msg(error.message, true);
+      await supabase.auth.refreshSession();
+      await load();
+      msg(name + " disconnected.");
+    }
+
+    await load();
+    if (backError) {
+      msg("Could not connect Google: " + backError, true);
+    } else if (params.get("linked") === "google") {
+      history.replaceState(null, "", location.pathname);
+      const ok = identities.some((i) => i.provider === "google");
+      msg(ok ? "Google connected. You can now sign in with it." : "Google was not connected.", !ok);
+    }
+  </script>
+</body>
+</html>
